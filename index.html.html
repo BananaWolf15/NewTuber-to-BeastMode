@@ -1,0 +1,654 @@
+﻿<!doctype html> <html> <head> <meta charset="utf-8" /> <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" /> <title>NewTuber to BeastMode</title> <style> html, body { margin:0; padding:0; background:#0b1020; overflow:hidden; } canvas { display:block; margin:0 auto; } </style> <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script> </head> <body> <script> class BootScene extends Phaser.Scene { constructor() { super('BootScene'); } preload() { this.load.json('config', 'config.json'); } create() { this.scene.start('GameScene'); } }
+class GameScene extends Phaser.Scene { constructor() { super('GameScene');
+
+this.cfg = null;
+
+this.player = null;
+this.cursors = null;
+this.keys = null;
+
+this.world = { w: 2600, h: 1500 };
+
+this.buildings = [];
+this.nearbyBuilding = null;
+
+this.hud = {};
+this.panel = null;
+this.panelItems = [];
+this.toastText = null;
+
+this.state = null;
+
+this.touch = {
+  left:false, right:false, up:false, down:false
+};
+}
+
+create() { this.cfg = this.cache.json.get('config') || {}; const g = this.cfg.gameplay || {}; const ui = this.cfg.ui || {}; const colors = (ui.colors || {}); const texts = (this.cfg.texts || {});
+
+// --- Fresh run state (kept simple + readable)
+this.state = {
+  day: 1,
+  subs: g.startSubs ?? 0,
+  views: g.startViews ?? 0,
+  money: g.startMoney ?? 50,
+  energy: g.startEnergy ?? 10,
+  maxEnergy: g.maxEnergy ?? 10,
+  rentEveryDays: g.rentEveryDays ?? 7,
+  rentCost: g.rentCost ?? 60,
+  goalSubs: g.goalSubs ?? 1000000,
+
+  skills: {
+    editing: 0,
+    charisma: 0,
+    planning: 0
+  },
+
+  gear: {
+    camera: 0,
+    mic: 0,
+    pc: 0
+  }
+};
+
+// --- World
+this.cameras.main.setBackgroundColor(colors.sky || '#7bd8ff');
+
+// Ground
+const ground = this.add.rectangle(this.world.w/2, this.world.h/2, this.world.w, this.world.h, Phaser.Display.Color.HexStringToColor(colors.ground || '#b7f58a').color);
+ground.setStrokeStyle(12, Phaser.Display.Color.HexStringToColor(colors.groundStroke || '#2b8a3e').color);
+
+// Fun little path
+const path = this.add.rectangle(this.world.w/2, this.world.h/2, this.world.w*0.72, this.world.h*0.22, Phaser.Display.Color.HexStringToColor(colors.path || '#ffd37a').color);
+path.setAlpha(0.55);
+path.setStrokeStyle(6, Phaser.Display.Color.HexStringToColor(colors.pathStroke || '#c97b2a').color);
+
+// Decorative clouds
+for (let i=0;i<10;i++){
+  const x = Phaser.Math.Between(200, this.world.w-200);
+  const y = Phaser.Math.Between(80, 360);
+  const c1 = this.add.ellipse(x, y, 180, 70, 0xffffff).setAlpha(0.55);
+  const c2 = this.add.ellipse(x+60, y+10, 140, 60, 0xffffff).setAlpha(0.55);
+  const c3 = this.add.ellipse(x-60, y+10, 140, 60, 0xffffff).setAlpha(0.55);
+  c1.depth = c2.depth = c3.depth = -5;
+}
+
+// --- Buildings (zones you can interact with)
+const buildingDefs = (this.cfg.buildings || [
+  { id:'home', name:'Home', x: 520, y: 980, w: 420, h: 260, color:'#ff6b6b', hint:'Rest + pay rent' },
+  { id:'studio', name:'Studio', x: 1250, y: 760, w: 520, h: 300, color:'#5c7cfa', hint:'Make videos' },
+  { id:'shop', name:'Gear Shop', x: 1960, y: 980, w: 480, h: 280, color:'#51cf66', hint:'Buy upgrades' },
+  { id:'school', name:'Creator School', x: 1250, y: 1140, w: 560, h: 280, color:'#ffd43b', hint:'Train skills' }
+]);
+
+this.buildings = buildingDefs.map(b => {
+  const rect = this.add.rectangle(b.x, b.y, b.w, b.h, Phaser.Display.Color.HexStringToColor(b.color).color);
+  rect.setStrokeStyle(10, 0x000000, 0.15);
+  rect.setData('id', b.id);
+  rect.setData('name', b.name);
+  rect.setData('hint', b.hint || '');
+  rect.setData('def', b);
+
+  const label = this.add.text(b.x, b.y - b.h/2 - 42, b.name, {
+    fontFamily: 'Arial Black, Arial',
+    fontSize: '38px',
+    color: '#1b1f2a',
+    stroke: '#ffffff',
+    strokeThickness: 6
+  }).setOrigin(0.5);
+
+  const sub = this.add.text(b.x, b.y + b.h/2 + 10, b.hint || '', {
+    fontFamily: 'Arial',
+    fontSize: '22px',
+    color: '#1b1f2a',
+    backgroundColor: 'rgba(255,255,255,0.55)',
+    padding: { left: 10, right: 10, top: 6, bottom: 6 }
+  }).setOrigin(0.5);
+
+  return { rect, label, sub, def: b };
+});
+
+// --- Player
+this.player = this.add.circle(520, 760, 26, Phaser.Display.Color.HexStringToColor(ui.playerColor || '#ff3e9d').color);
+this.player.setStrokeStyle(6, 0xffffff, 0.9);
+
+this.physics.add.existing(this.player);
+this.player.body.setCircle(26);
+this.player.body.setCollideWorldBounds(true);
+this.player.body.setBoundsRectangle(new Phaser.Geom.Rectangle(0, 0, this.world.w, this.world.h));
+this.player.body.setDamping(true);
+this.player.body.setDrag(0.92);
+this.player.body.setMaxVelocity(520);
+
+// Camera
+this.cameras.main.setBounds(0, 0, this.world.w, this.world.h);
+this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+this.cameras.main.setZoom(1);
+
+// Input
+this.cursors = this.input.keyboard.createCursorKeys();
+this.keys = this.input.keyboard.addKeys({
+  interact: Phaser.Input.Keyboard.KeyCodes.SPACE,
+  enter: Phaser.Input.Keyboard.KeyCodes.ENTER,
+  esc: Phaser.Input.Keyboard.KeyCodes.ESC
+});
+
+// HUD
+this.createHUD();
+
+// Toast
+this.toastText = this.add.text(960, 86, '', {
+  fontFamily: 'Arial Black, Arial',
+  fontSize: '34px',
+  color: '#ffffff',
+  stroke: '#000000',
+  strokeThickness: 6
+}).setOrigin(0.5).setScrollFactor(0).setDepth(1000).setAlpha(0);
+
+// Interaction hint
+this.hud.hint = this.add.text(30, 1020, '', {
+  fontFamily: 'Arial Black, Arial',
+  fontSize: '28px',
+  color: '#111827',
+  backgroundColor: 'rgba(255,255,255,0.85)',
+  padding: { left: 14, right: 14, top: 10, bottom: 10 }
+}).setScrollFactor(0).setDepth(999).setVisible(true);
+
+// Touch controls (simple on-screen D-pad + action)
+this.createTouchControls();
+
+// Welcome
+this.toast(texts.welcome || 'Welcome, NewTuber! Make videos, grow your channel, reach 1,000,000 subs!');
+this.updateHUD();
+}
+
+createHUD() { const box = this.add.rectangle(960, 46, 1880, 84, 0x000000, 0.35).setScrollFactor(0).setDepth(999); box.setStrokeStyle(4, 0xffffff, 0.18);
+
+const style = {
+  fontFamily: 'Arial Black, Arial',
+  fontSize: '30px',
+  color: '#ffffff',
+  stroke: '#000000',
+  strokeThickness: 5
+};
+
+this.hud.day = this.add.text(40, 22, 'Day 1', style).setScrollFactor(0).setDepth(999);
+this.hud.subs = this.add.text(240, 22, 'Subs: 0', style).setScrollFactor(0).setDepth(999);
+this.hud.money = this.add.text(520, 22, 'Cash: $0', style).setScrollFactor(0).setDepth(999);
+this.hud.energy = this.add.text(760, 22, 'Energy: 10/10', style).setScrollFactor(0).setDepth(999);
+this.hud.goal = this.add.text(1120, 22, 'Goal: 1,000,000 subs', style).setScrollFactor(0).setDepth(999);
+this.hud.level = this.add.text(1580, 22, 'Rank: Rookie', style).setScrollFactor(0).setDepth(999);
+}
+
+createTouchControls() { const ui = this.cfg.ui || {}; const enabled = (ui.touchControls !== false);
+
+// Always create (harmless on desktop); keep subtle.
+const baseAlpha = 0.45;
+
+const makeBtn = (x, y, w, h, label) => {
+  const bg = this.add.rectangle(x, y, w, h, 0x000000, 0.35).setScrollFactor(0).setDepth(998);
+  bg.setStrokeStyle(4, 0xffffff, 0.25);
+  const t = this.add.text(x, y, label, {
+    fontFamily: 'Arial Black, Arial',
+    fontSize: '28px',
+    color: '#ffffff',
+    stroke: '#000000',
+    strokeThickness: 5
+  }).setOrigin(0.5).setScrollFactor(0).setDepth(999);
+  const hit = this.add.rectangle(x, y, w, h, 0xffffff, 0.001).setScrollFactor(0).setDepth(1000).setInteractive();
+  bg.setAlpha(baseAlpha); t.setAlpha(baseAlpha); hit.setAlpha(0.001);
+  return { bg, t, hit, setVisible: (v)=>{ bg.setVisible(v); t.setVisible(v); hit.setVisible(v); } };
+};
+
+const isTouch = this.sys.game.device.input.touch;
+const show = enabled && (isTouch || this.scale.width < 1200);
+
+// D-pad bottom-left
+this.touchUI = {
+  left: makeBtn(120, 920, 120, 90, '◀'),
+  right: makeBtn(320, 920, 120, 90, '▶'),
+  up: makeBtn(220, 830, 120, 90, '▲'),
+  down: makeBtn(220, 1010, 120, 90, '▼'),
+  act: makeBtn(1720, 940, 320, 110, 'ACTION'),
+  close: makeBtn(1720, 820, 320, 90, 'CLOSE')
+};
+
+Object.values(this.touchUI).forEach(b => b.setVisible(show));
+
+const setHold = (btn, key) => {
+  btn.hit.on('pointerdown', () => { this.touch[key] = true; });
+  btn.hit.on('pointerup', () => { this.touch[key] = false; });
+  btn.hit.on('pointerout', () => { this.touch[key] = false; });
+  btn.hit.on('pointercancel', () => { this.touch[key] = false; });
+};
+setHold(this.touchUI.left, 'left');
+setHold(this.touchUI.right, 'right');
+setHold(this.touchUI.up, 'up');
+setHold(this.touchUI.down, 'down');
+
+this.touchUI.act.hit.on('pointerdown', () => {
+  if (this.panel) return;
+  this.tryInteract();
+});
+
+this.touchUI.close.hit.on('pointerdown', () => {
+  if (this.panel) this.closePanel();
+});
+}
+
+update() { // If panel open, stop movement if (this.panel) { this.player.body.setVelocity(0, 0); if (Phaser.Input.Keyboard.JustDown(this.keys.esc)) this.closePanel(); this.updateNearbyBuilding(); // still update hint text if wanted return; }
+
+// Movement
+const g = this.cfg.gameplay || {};
+const accel = g.moveAccel ?? 820;
+
+let vx = 0, vy = 0;
+const left = this.cursors.left.isDown || this.touch.left;
+const right = this.cursors.right.isDown || this.touch.right;
+const up = this.cursors.up.isDown || this.touch.up;
+const down = this.cursors.down.isDown || this.touch.down;
+
+if (left) vx -= accel;
+if (right) vx += accel;
+if (up) vy -= accel;
+if (down) vy += accel;
+
+this.player.body.setAcceleration(vx, vy);
+
+// Update nearby building + hint
+this.updateNearbyBuilding();
+
+// Interact
+if (Phaser.Input.Keyboard.JustDown(this.keys.interact) || Phaser.Input.Keyboard.JustDown(this.keys.enter)) {
+  this.tryInteract();
+}
+
+// Soft win check (in case you hit goal from rent effects etc)
+this.checkWinLose();
+}
+
+updateNearbyBuilding() { const p = this.player; let best = null; let bestDist = 999999;
+
+for (const b of this.buildings) {
+  const d = Phaser.Math.Distance.Between(p.x, p.y, b.rect.x, b.rect.y);
+  if (d < bestDist) { bestDist = d; best = b; }
+}
+
+const interactRadius = (this.cfg.gameplay?.interactRadius ?? 200);
+if (best && bestDist <= interactRadius) {
+  this.nearbyBuilding = best;
+  const name = best.rect.getData('name');
+  this.hud.hint.setText(`Near: ${name}  — Press SPACE / ACTION`);
+  this.hud.hint.setVisible(true);
+} else {
+  this.nearbyBuilding = null;
+  this.hud.hint.setText('Walk to a place (Home / Studio / Gear Shop / Creator School).');
+  this.hud.hint.setVisible(true);
+}
+}
+
+tryInteract() { if (!this.nearbyBuilding) { this.toast('Walk closer to a building!'); return; } const id = this.nearbyBuilding.rect.getData('id'); if (id === 'home') this.openHomePanel(); else if (id === 'studio') this.openStudioPanel(); else if (id === 'shop') this.openShopPanel(); else if (id === 'school') this.openSchoolPanel(); else this.toast('Nothing to do here... yet!'); }
+
+openPanel(title, lines, buttons) { this.closePanel();
+
+const x = 960, y = 540;
+const w = 1200, h = 760;
+
+const bg = this.add.rectangle(x, y, w, h, 0x0b1020, 0.92).setScrollFactor(0).setDepth(2000);
+bg.setStrokeStyle(8, 0xffffff, 0.22);
+
+const t = this.add.text(x, y - h/2 + 40, title, {
+  fontFamily: 'Arial Black, Arial',
+  fontSize: '54px',
+  color: '#ffffff',
+  stroke: '#000000',
+  strokeThickness: 8
+}).setOrigin(0.5).setScrollFactor(0).setDepth(2001);
+
+const body = this.add.text(x - w/2 + 50, y - h/2 + 120, lines.join('\n'), {
+  fontFamily: 'Arial',
+  fontSize: '30px',
+  color: '#e5e7eb',
+  lineSpacing: 10,
+  wordWrap: { width: w - 100 }
+}).setOrigin(0,0).setScrollFactor(0).setDepth(2001);
+
+const items = [bg, t, body];
+const btnItems = [];
+
+const makeBtn = (bx, by, bw, bh, label, onClick, tint=0x111827) => {
+  const r = this.add.rectangle(bx, by, bw, bh, tint, 0.9).setScrollFactor(0).setDepth(2001).setInteractive({ useHandCursor: true });
+  r.setStrokeStyle(6, 0xffffff, 0.22);
+  const tx = this.add.text(bx, by, label, {
+    fontFamily: 'Arial Black, Arial',
+    fontSize: '34px',
+    color: '#ffffff',
+    stroke: '#000000',
+    strokeThickness: 6
+  }).setOrigin(0.5).setScrollFactor(0).setDepth(2002);
+
+  r.on('pointerdown', () => onClick());
+  btnItems.push(r, tx);
+};
+
+const startY = y + 120;
+const gap = 92;
+for (let i=0;i<buttons.length;i++){
+  const b = buttons[i];
+  makeBtn(x, startY + i*gap, 920, 74, b.label, b.onClick, b.tint);
+}
+
+// Close button
+makeBtn(x, y + h/2 - 70, 420, 70, 'Close', () => this.closePanel(), 0x374151);
+
+this.panel = { bg, title: t, body, items, btnItems };
+this.panelItems = items.concat(btnItems);
+
+// Update touch "close" visibility hint (button exists already; panel uses ESC/CLOSE)
+}
+
+closePanel() { if (!this.panelItems) return; this.panelItems.forEach(o => o?.destroy && o.destroy()); this.panelItems = []; this.panel = null; }
+
+openHomePanel() { const s = this.state; const g = this.cfg.gameplay || {}; const restGain = g.restGain ?? 6;
+
+const daysLeft = (s.rentEveryDays - ((s.day - 1) % s.rentEveryDays));
+const rentLine = `Rent due in: ${daysLeft} day(s)  — Rent: $${s.rentCost}`;
+
+this.openPanel(
+  'HOME',
+  [
+    'Welcome home!',
+    'Rest to recover energy so you can keep creating.',
+    '',
+    `Energy: ${s.energy}/${s.maxEnergy}`,
+    rentLine
+  ],
+  [
+    {
+      label: `Rest (+${restGain} energy)`,
+      tint: 0x2563eb,
+      onClick: () => {
+        if (s.energy >= s.maxEnergy) {
+          this.toast('You already feel fully charged!');
+          return;
+        }
+        s.energy = Math.min(s.maxEnergy, s.energy + restGain);
+        this.advanceDay('You rested and recharged!');
+        this.updateHUD();
+        this.closePanel();
+      }
+    },
+    {
+      label: 'Pay rent early (if you want)',
+      tint: 0x16a34a,
+      onClick: () => {
+        if (s.money < s.rentCost) {
+          this.toast('Not enough cash for rent yet!');
+          return;
+        }
+        s.money -= s.rentCost;
+        this.toast('Rent paid! Nice adulting.');
+        this.updateHUD();
+      }
+    }
+  ]
+);
+}
+
+openStudioPanel() { const s = this.state; const g = this.cfg.gameplay || {}; const videos = this.cfg.videos || [ { id:'vlog', name:'Funny Vlog', energyCost: 2, moneyCost: 0, baseViews: 400, baseSubs: 12, baseCash: 8, chaos: 0.25 }, { id:'gaming', name:'Gaming Episode', energyCost: 3, moneyCost: 0, baseViews: 650, baseSubs: 18, baseCash: 12, chaos: 0.30 }, { id:'challenge', name:'Mini Challenge!', energyCost: 4, moneyCost: 10, baseViews: 1200, baseSubs: 40, baseCash: 22, chaos: 0.45 } ];
+
+const lines = [
+  'Time to make a video!',
+  'Better skills + better gear = bigger videos.',
+  '',
+  `Your Energy: ${s.energy}/${s.maxEnergy}`,
+  `Skills: Editing ${s.skills.editing} | Charisma ${s.skills.charisma} | Planning ${s.skills.planning}`,
+  `Gear: Camera ${s.gear.camera} | Mic ${s.gear.mic} | PC ${s.gear.pc}`
+];
+
+const buttons = videos.map(v => ({
+  label: `${v.name}  (E-${v.energyCost}, $-${v.moneyCost})`,
+  tint: 0x7c3aed,
+  onClick: () => this.makeVideo(v)
+}));
+
+this.openPanel('STUDIO', lines, buttons);
+}
+
+makeVideo(v) { const s = this.state;
+
+if (s.energy < v.energyCost) {
+  this.toast('Too tired! Go home and rest.');
+  return;
+}
+if (s.money < v.moneyCost) {
+  this.toast('Not enough cash to make that video.');
+  return;
+}
+
+// Spend costs
+s.energy -= v.energyCost;
+s.money -= v.moneyCost;
+
+// Power calculation (simple + fun)
+const skills = s.skills;
+const gear = s.gear;
+
+const skillPower = 1
+  + skills.editing * 0.12
+  + skills.charisma * 0.10
+  + skills.planning * 0.10;
+
+const gearPower = 1
+  + gear.camera * 0.10
+  + gear.mic * 0.08
+  + gear.pc * 0.12;
+
+// "Luck" / chaos (viral chance)
+const chaos = v.chaos ?? 0.3;
+const roll = Math.random();
+let viralMult = 1;
+
+if (roll > 0.985) viralMult = 18;        // MEGA viral
+else if (roll > 0.96) viralMult = 6;     // viral
+else if (roll > 0.85) viralMult = 2.2;   // nice boost
+else if (roll < 0.06) viralMult = 0.35;  // flop day
+
+// Add small randomness too
+const jitter = Phaser.Math.FloatBetween(1 - chaos, 1 + chaos);
+
+const totalMult = skillPower * gearPower * viralMult * jitter;
+
+const gainedViews = Math.max(5, Math.floor((v.baseViews ?? 100) * totalMult));
+const gainedSubs  = Math.max(0, Math.floor((v.baseSubs ?? 3) * totalMult * 0.55 + gainedViews * 0.002));
+const gainedCash  = Math.max(0, Math.floor((v.baseCash ?? 2) * (0.7 + totalMult * 0.35)));
+
+s.views += gainedViews;
+s.subs += gainedSubs;
+s.money += gainedCash;
+
+// Feedback text
+let vibe = 'Solid upload!';
+if (viralMult >= 18) vibe = 'MEGA VIRAL!!! People are screaming your name!';
+else if (viralMult >= 6) vibe = 'VIRAL! Your channel is exploding!';
+else if (viralMult <= 0.4) vibe = 'Oof... flop upload. Happens to everyone.';
+
+this.advanceDay(`${vibe} +${gainedSubs} subs, +${gainedViews} views, +$${gainedCash}`);
+this.updateHUD();
+this.checkWinLose();
+this.closePanel();
+}
+
+openShopPanel() { const s = this.state; const gearList = this.cfg.gearUpgrades || [ { id:'camera', name:'Camera Upgrade', baseCost: 40, costGrowth: 1.6, max: 10, desc:'+ video quality' }, { id:'mic', name:'Microphone Upgrade', baseCost: 30, costGrowth: 1.55, max: 10, desc:'+ clearer voice' }, { id:'pc', name:'Editing PC Upgrade', baseCost: 55, costGrowth: 1.65, max: 10, desc:'+ faster edits' } ];
+
+const lines = [
+  'Gear Shop!',
+  'Spend money to boost your future videos.',
+  '',
+  `Cash: $${s.money}`,
+  `Gear Levels: Camera ${s.gear.camera} | Mic ${s.gear.mic} | PC ${s.gear.pc}`
+];
+
+const buttons = gearList.map(item => {
+  const cur = s.gear[item.id] ?? 0;
+  const max = item.max ?? 10;
+  const cost = Math.floor((item.baseCost ?? 20) * Math.pow(item.costGrowth ?? 1.6, cur));
+  const label = cur >= max
+    ? `${item.name} (MAXED)`
+    : `${item.name} ($${cost})  — ${item.desc || ''}`;
+
+  return {
+    label,
+    tint: 0x059669,
+    onClick: () => {
+      if (cur >= max) { this.toast('That gear is already maxed!'); return; }
+      if (s.money < cost) { this.toast('Not enough cash for that upgrade.'); return; }
+      s.money -= cost;
+      s.gear[item.id] = cur + 1;
+      this.toast(`${item.name} upgraded to level ${s.gear[item.id]}!`);
+      this.updateHUD();
+      // Buying gear takes a day (keeps the game moving)
+      this.advanceDay('You spent the day upgrading your setup!');
+      this.updateHUD();
+      this.checkWinLose();
+      this.closePanel();
+    }
+  };
+});
+
+this.openPanel('GEAR SHOP', lines, buttons);
+}
+
+openSchoolPanel() { const s = this.state; const skillsList = this.cfg.skillUpgrades || [ { id:'editing', name:'Editing Practice', baseCost: 25, costGrowth: 1.5, energyCost: 2, max: 15, desc:'More views, better retention' }, { id:'charisma', name:'On-Camera Charisma', baseCost: 25, costGrowth: 1.5, energyCost: 2, max: 15, desc:'More subs per view' }, { id:'planning', name:'Video Planning', baseCost: 30, costGrowth: 1.55, energyCost: 2, max: 15, desc:'More consistent uploads' } ];
+
+const lines = [
+  'Creator School!',
+  'Training makes your videos stronger (like RPG leveling).',
+  '',
+  `Cash: $${s.money}`,
+  `Energy: ${s.energy}/${s.maxEnergy}`,
+  `Skills: Editing ${s.skills.editing} | Charisma ${s.skills.charisma} | Planning ${s.skills.planning}`
+];
+
+const buttons = skillsList.map(item => {
+  const cur = s.skills[item.id] ?? 0;
+  const max = item.max ?? 15;
+  const cost = Math.floor((item.baseCost ?? 20) * Math.pow(item.costGrowth ?? 1.5, cur));
+  const e = item.energyCost ?? 2;
+
+  const label = cur >= max
+    ? `${item.name} (MAXED)`
+    : `${item.name} ($${cost}, E-${e})  — ${item.desc || ''}`;
+
+  return {
+    label,
+    tint: 0xf59e0b,
+    onClick: () => {
+      if (cur >= max) { this.toast('You already mastered that skill!'); return; }
+      if (s.energy < e) { this.toast('Too tired to train. Rest at home!'); return; }
+      if (s.money < cost) { this.toast('Not enough cash for training.'); return; }
+
+      s.money -= cost;
+      s.energy -= e;
+      s.skills[item.id] = cur + 1;
+
+      this.advanceDay(`Training complete! ${item.name} is now level ${s.skills[item.id]}.`);
+      this.updateHUD();
+      this.checkWinLose();
+      this.closePanel();
+    }
+  };
+});
+
+this.openPanel('CREATOR SCHOOL', lines, buttons);
+}
+
+advanceDay(message) { const s = this.state;
+
+s.day += 1;
+
+// Rent check: due on days 1+rentEveryDays, 1+2*rentEveryDays, ...
+if (((s.day - 1) % s.rentEveryDays) === 0) {
+  s.money -= s.rentCost;
+  this.toast(`${message}\nRent day! You paid $${s.rentCost}.`);
+} else {
+  this.toast(message);
+}
+}
+
+rankName(subs) { const ranks = this.cfg.ranks || [ { name:'Rookie', min: 0 }, { name:'Neighborhood Creator', min: 250 }, { name:'Tiny Trend', min: 2000 }, { name:'Rising Star', min: 15000 }, { name:'Platform Hero', min: 75000 }, { name:'Mega Creator', min: 250000 }, { name:'BeastMode', min: 1000000 } ]; let best = ranks[0]?.name || 'Rookie'; for (const r of ranks) if (subs >= r.min) best = r.name; return best; }
+
+formatBig(n) { if (n >= 1e9) return (n/1e9).toFixed(2).replace(/.00$/,'') + 'B'; if (n >= 1e6) return (n/1e6).toFixed(2).replace(/.00$/,'') + 'M'; if (n >= 1e3) return (n/1e3).toFixed(1).replace(/.0$/,'') + 'K'; return String(Math.floor(n)); }
+
+updateHUD() { const s = this.state; this.hud.day.setText(Day ${s.day}); this.hud.subs.setText(Subs: ${this.formatBig(s.subs)}); this.hud.money.setText(Cash: $${this.formatBig(s.money)}); this.hud.energy.setText(Energy: ${s.energy}/${s.maxEnergy}); this.hud.goal.setText(Goal: ${this.formatBig(s.goalSubs)} subs); this.hud.level.setText(Rank: ${this.rankName(s.subs)}); }
+
+toast(msg) { this.toastText.setText(msg); this.toastText.setAlpha(1);
+
+this.tweens.killTweensOf(this.toastText);
+this.tweens.add({
+  targets: this.toastText,
+  alpha: 0,
+  duration: 1800,
+  delay: 1600,
+  ease: 'Sine.easeIn'
+});
+}
+
+checkWinLose() { const s = this.state;
+
+// Win
+if (s.subs >= s.goalSubs) {
+  this.showEndScreen(true);
+  return;
+}
+
+// Lose (simple but real): if money is deeply negative on a rent day or you’re broke & exhausted
+const loseDebt = (this.cfg.gameplay?.loseDebt ?? -150);
+const loseExhausted = (this.cfg.gameplay?.loseIfExhaustedAndBroke ?? true);
+
+if (s.money <= loseDebt) {
+  this.showEndScreen(false, 'You went too far into debt. Time to restart smarter!');
+  return;
+}
+
+if (loseExhausted && s.money < 0 && s.energy === 0) {
+  this.showEndScreen(false, 'You burned out and your wallet is empty. Rest, plan, and try again!');
+  return;
+}
+}
+
+showEndScreen(won, extraText='') { if (this.panel) return; // avoid stacking const s = this.state;
+
+const title = won ? (this.cfg.texts?.winTitle || 'YOU DID IT!') : (this.cfg.texts?.loseTitle || 'GAME OVER');
+const sub = won
+  ? `You hit ${this.formatBig(s.subs)} subscribers and reached BeastMode status!`
+  : `Day ${s.day} — Subs: ${this.formatBig(s.subs)} — Cash: $${this.formatBig(s.money)}`;
+
+const lines = [
+  sub,
+  extraText,
+  '',
+  'Tip: Upgrade skills early, gear next, and watch your rent days!'
+].filter(Boolean);
+
+this.openPanel(
+  title,
+  lines,
+  [
+    {
+      label: 'Restart Run',
+      tint: won ? 0x16a34a : 0xdc2626,
+      onClick: () => {
+        this.closePanel();
+        this.scene.restart();
+      }
+    }
+  ]
+);
+} }
+
+const gameConfig = { type: Phaser.AUTO, width: 1920, height: 1080, physics: { default: 'arcade', arcade: { gravity: { x: 0, y: 0 }, debug: false } }, scene: [BootScene, GameScene] };
+
+new Phaser.Game(gameConfig); </script>
+
+</body> </html>

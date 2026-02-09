@@ -1,0 +1,18 @@
+﻿config.json { "orientation": "landscape", "texts": { "welcome": "Welcome, NewTuber! Make videos, grow your channel, reach 1,000,000 subs!", "winTitle": "BEASTMODE UNLOCKED!", "loseTitle": "CREATOR DOWN!" }, "ui": { "playerColor": "#ff3e9d", "touchControls": true, "colors": { "sky": "#7bd8ff", "ground": "#b7f58a", "groundStroke": "#2b8a3e", "path": "#ffd37a", "pathStroke": "#c97b2a" } }, "gameplay": { "moveAccel": 820, "interactRadius": 220,
+
+"startSubs": 0,
+"startViews": 0,
+"startMoney": 50, 
+"startEnergy": 10,
+"maxEnergy": 10,
+
+"restGain": 6,
+
+"rentEveryDays": 7,
+"rentCost": 60,
+
+"goalSubs": 1000000,
+
+"loseDebt": -150,
+"loseIfExhaustedAndBroke": true
+}, "buildings": [ { "id": "home", "name": "Home", "x": 520, "y": 980, "w": 420, "h": 260, "color": "#ff6b6b", "hint": "Rest + manage rent" }, { "id": "studio", "name": "Studio", "x": 1250, "y": 760, "w": 520, "h": 300, "color": "#5c7cfa", "hint": "Make videos" }, { "id": "shop", "name": "Gear Shop", "x": 1960, "y": 980, "w": 480, "h": 280, "color": "#51cf66", "hint": "Buy upgrades" }, { "id": "school", "name": "Creator School", "x": 1250, "y": 1140, "w": 560, "h": 280, "color": "#ffd43b", "hint": "Train skills" } ], "videos": [ { "id": "vlog", "name": "Funny Vlog", "energyCost": 2, "moneyCost": 0, "baseViews": 400, "baseSubs": 12, "baseCash": 8, "chaos": 0.25 }, { "id": "gaming", "name": "Gaming Episode", "energyCost": 3, "moneyCost": 0, "baseViews": 650, "baseSubs": 18, "baseCash": 12, "chaos": 0.3 }, { "id": "challenge", "name": "Mini Challenge!", "energyCost": 4, "moneyCost": 10, "baseViews": 1200, "baseSubs": 40, "baseCash": 22, "chaos": 0.45 } ], "gearUpgrades": [ { "id": "camera", "name": "Camera Upgrade", "baseCost": 40, "costGrowth": 1.6, "max": 10, "desc": "+ video quality" }, { "id": "mic", "name": "Microphone Upgrade", "baseCost": 30, "costGrowth": 1.55, "max": 10, "desc": "+ clearer voice" }, { "id": "pc", "name": "Editing PC Upgrade", "baseCost": 55, "costGrowth": 1.65, "max": 10, "desc": "+ faster edits" } ], "skillUpgrades": [ { "id": "editing", "name": "Editing Practice", "baseCost": 25, "costGrowth": 1.5, "energyCost": 2, "max": 15, "desc": "More views, better retention" }, { "id": "charisma", "name": "On-Camera Charisma", "baseCost": 25, "costGrowth": 1.5, "energyCost": 2, "max": 15, "desc": "More subs per view" }, { "id": "planning", "name": "Video Planning", "baseCost": 30, "costGrowth": 1.55, "energyCost": 2, "max": 15, "desc": "More consistent uploads" } ], "ranks": [ { "name": "Rookie", "min": 0 }, { "name": "Neighborhood Creator", "min": 250 }, { "name": "Tiny Trend", "min": 2000 }, { "name": "Rising Star", "min": 15000 }, { "name": "Platform Hero", "min": 75000 }, { "name": "Mega Creator", "min": 250000 }, { "name": "BeastMode", "min": 1000000 } ] }
